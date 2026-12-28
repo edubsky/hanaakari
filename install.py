@@ -121,20 +121,29 @@ def launcher():
         for path in made.stdout.decode("utf-8").splitlines():
             set_app_id(path)
         return "デスクトップとスタートメニューの「花明かり」"
-    icon = (HERE / "docs" / "icon.png").read_bytes()
     if MAC:
-        contents = Path.home() / "Applications" / "Hanaakari.app" / "Contents"
+        app = Path.home() / "Applications" / "Hanaakari.app"
+        contents = app / "Contents"
         for folder in ("MacOS", "Resources"):
             (contents / folder).mkdir(parents=True, exist_ok=True)
-        block = b"ic08" + struct.pack(">I", len(icon) + 8) + icon  # a 256-pixel PNG
-        (contents / "Resources" / "icon.icns").write_bytes(b"icns" + struct.pack(">I", len(block) + 8) + block)
+        iconset = contents / "Resources" / "icon.iconset"
+        iconset.mkdir(exist_ok=True)
+        png = HERE / "docs" / "icon.png"
+        for size in (16, 32, 128, 256, 512):
+            subprocess.run(["sips", "-z", str(size), str(size), str(png), "--out", str(iconset / f"icon_{size}x{size}.png")],
+                           check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["sips", "-z", str(size * 2), str(size * 2), str(png), "--out", str(iconset / f"icon_{size}x{size}@2x.png")],
+                           check=True, stdout=subprocess.DEVNULL)
+        subprocess.run(["iconutil", "-c", "icns", str(iconset), "-o", str(contents / "Resources" / "icon.icns")], check=True)
+        shutil.rmtree(iconset)
         (contents / "Info.plist").write_bytes(plistlib.dumps({
             "CFBundleName": "花明かり", "CFBundleIdentifier": "io.github.yuimaruofbook.hanaakari", "CFBundleExecutable": "hanaakari",
-            "CFBundlePackageType": "APPL", "CFBundleIconFile": "icon", "NSHighResolutionCapable": True}))
+            "CFBundlePackageType": "APPL", "CFBundleIconFile": "icon.icns", "NSHighResolutionCapable": True}))
         start = contents / "MacOS" / "hanaakari"
-        start.write_text(f"#!/bin/sh\nexec {shlex.quote(str(PROGRAM))}\n", "utf-8")
-        start.chmod(0o755)
-        return str(contents.parent)
+        start.unlink(missing_ok=True)
+        start.symlink_to(PROGRAM)
+        subprocess.run(["touch", str(app)], check=False)
+        return str(app)
     entry = Path.home() / ".local" / "share" / "applications" / "hanaakari.desktop"
     entry.parent.mkdir(parents=True, exist_ok=True)
     entry.write_text(f'[Desktop Entry]\nType=Application\nName=花明かり\nExec="{PROGRAM}"\nPath={HERE}\n'
