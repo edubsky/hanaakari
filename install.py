@@ -41,6 +41,32 @@ TOOLS = {
 }
 
 
+
+def relocate():
+    """On macOS, move release installs out of ~/Downloads into ~/Library/Application Support/Hanaakari."""
+    if not MAC or (HERE / "Cargo.toml").exists():
+        return None
+    target = Path.home() / "Library" / "Application Support" / "Hanaakari"
+    if HERE == target:
+        return os.environ.get("HANAAKARI_INSTALL_ORIGIN")
+    target.mkdir(parents=True, exist_ok=True)
+    keep_existing = {".venv", "history", "backup", "notes", "studio"}
+    for item in HERE.iterdir():
+        if item.name in keep_existing or item.name.startswith("."):
+            continue
+        dest = target / item.name
+        if dest.is_dir() and not dest.is_symlink():
+            shutil.rmtree(dest)
+        elif dest.exists() or dest.is_symlink():
+            dest.unlink()
+        if item.is_dir():
+            shutil.copytree(item, dest)
+        else:
+            shutil.copy2(item, dest)
+    env = {**os.environ, "HANAAKARI_INSTALL_ORIGIN": str(HERE)}
+    os.execve(sys.executable, [sys.executable, str(target / "install.py"), *sys.argv[1:]], env)
+
+
 def packages():
     def uv(*args):
         subprocess.run([os.environ.get("UV", "uv"), *args], check=True, cwd=HERE)
@@ -121,6 +147,7 @@ def launcher():
         for path in made.stdout.decode("utf-8").splitlines():
             set_app_id(path)
         return "デスクトップとスタートメニューの「花明かり」"
+    icon = (HERE / "docs" / "icon.png").read_bytes()
     if MAC:
         app = Path.home() / "Applications" / "Hanaakari.app"
         contents = app / "Contents"
@@ -154,10 +181,13 @@ def launcher():
 def main():
     if (sys.platform, platform.machine()) not in TOOLS:
         sys.exit("対応環境: Windows (x64) / Linux (x86_64) と NVIDIA GPU、または Apple シリコンの Mac です。")
+    origin = relocate()
     program()
     packages()
     tools()
     print(f"\nインストールが終わりました。{launcher()} から起動できます。")
+    if origin:
+        print(f"インストール先は {HERE} です。元のフォルダ ({origin}) は削除しても構いません。")
 
 
 if __name__ == "__main__":
