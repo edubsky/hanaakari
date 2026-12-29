@@ -6,6 +6,13 @@ import { app, newTurn, set, setting, show } from "./store.js";
 
 const ATTACHED = /<attached_file name="([^"]*)">\n[\s\S]*?\n<\/attached_file>\s*/g;
 
+/* ---- Reusable prompts ---- */
+export async function refreshPrompts() {
+  try {
+    set({ prompts: await api.list_prompts() });
+  } catch { /* ignore */ }
+}
+
 /* ---- History ---- */
 export async function refreshHistory() {
   set({ chats: await api.list_chats() });

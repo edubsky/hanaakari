@@ -41,6 +41,21 @@ TOOLS = {
 }
 
 
+def setup_user_dir():
+    """Ensure Documents/Hanaakari/prompts and history exist, migrating legacy history if present."""
+    user_dir = Path.home() / "Documents" / "Hanaakari"
+    (user_dir / "prompts").mkdir(parents=True, exist_ok=True)
+    history_dir = user_dir / "history"
+    history_dir.mkdir(parents=True, exist_ok=True)
+    legacy_history = HERE / "history"
+    if legacy_history.is_dir():
+        for item in legacy_history.iterdir():
+            dest = history_dir / item.name
+            if not dest.exists():
+                shutil.move(str(item), str(dest))
+        if not any(legacy_history.iterdir()):
+            legacy_history.rmdir()
+
 
 def relocate():
     """On macOS, move release installs out of ~/Downloads into ~/Library/Application Support/Hanaakari."""
@@ -138,7 +153,7 @@ def set_app_id(shortcut):
 def launcher():
     """An icon to start the app. Returns where it is."""
     if WINDOWS:
-        script = ("foreach($f in 'Desktop','Programs'){$p=[Environment]::GetFolderPath($f)+'\\'+$env:NAME+'.lnk';"
+        script = ("foreach($f in 'Desktop','Programs'){$p=[Environment]::GetFolderPath($f)+'\'+$env:NAME+'.lnk';"
                   "$s=(New-Object -ComObject WScript.Shell).CreateShortcut($p);$s.TargetPath=$env:TARGET;"
                   "$s.Arguments='';$s.WorkingDirectory=$env:FOLDER;$s.IconLocation=$env:ICON;$s.Save();"
                   "[Console]::OutputEncoding=[Text.Encoding]::UTF8;$p}")
@@ -182,10 +197,11 @@ def main():
     if (sys.platform, platform.machine()) not in TOOLS:
         sys.exit("対応環境: Windows (x64) / Linux (x86_64) と NVIDIA GPU、または Apple シリコンの Mac です。")
     origin = relocate()
+    setup_user_dir()
     program()
     packages()
     tools()
-    print(f"\nインストールが終わりました。{launcher()} から起動できます。")
+    print(f"インストールが終わりました。{launcher()} から起動できます。")
     if origin:
         print(f"インストール先は {HERE} です。元のフォルダ ({origin}) は削除しても構いません。")
 

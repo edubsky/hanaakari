@@ -6,6 +6,7 @@ const saved = (key, fallback) => localStorage.getItem(key) ?? fallback;
 export const app = {
   config: null,       // from the window: port, sizes, loading
   chats: [],          // the saved ones: {id, title}
+  prompts: [],        // reusable slash-command prompts: {name, content}
   chatId: null,
   messages: [],       // the conversation as the model gets it; changed in place, the screen shows `turns`
   turns: [],          // one per request: {id, text, files, thoughts, steps, answer, live, status, approval, error, stats, diagnosis}

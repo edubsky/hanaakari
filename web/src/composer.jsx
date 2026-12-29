@@ -1,5 +1,5 @@
 // The message field, with files, folder, mode, context size and the other settings.
-import { useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { Button } from "@astryxdesign/core/Button";
 import { ChatComposer, ChatComposerDrawer, ChatComposerInput, ChatSendButton } from "@astryxdesign/core/Chat";
 import { Icon } from "@astryxdesign/core/Icon";
@@ -13,12 +13,36 @@ import { Slider } from "@astryxdesign/core/Slider";
 import { Text } from "@astryxdesign/core/Text";
 import { ToggleButton } from "@astryxdesign/core/ToggleButton";
 import { Token } from "@astryxdesign/core/Token";
+import { createStaticSource } from "@astryxdesign/core/Typeahead";
 import { FileText, Folder, Globe, Plus, SlidersHorizontal, X } from "lucide-react";
 import { modelView, sendMessage, stop } from "./agent.js";
-import { attach, detach, pickFolder, useFolder } from "./chats.js";
+import { attach, detach, pickFolder, refreshPrompts, useFolder } from "./chats.js";
 import { useT } from "./i18n.js";
 import { AUTOMATIC, LARGE, budgetOf, release, tokensIn, tokensOf, wakeEarly } from "./model.js";
 import { app, set, setting, useApp } from "./store.js";
+
+function selectPlaceholder(text) {
+  const match = text.match(/\{\{[^}]+\}\}/);
+  if (!match) return;
+  requestAnimationFrame(() => {
+    const el = document.querySelector("[contenteditable=true]");
+    if (!el) return;
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    let node;
+    while ((node = walker.nextNode())) {
+      const idx = node.nodeValue.indexOf(match[0]);
+      if (idx !== -1) {
+        const range = document.createRange();
+        range.setStart(node, idx);
+        range.setEnd(node, idx + match[0].length);
+        const sel = window.getSelection();
+        sel.removeAllRanges();
+        sel.addRange(range);
+        break;
+      }
+    }
+  });
+}
 
 function ContextSettings() {
   const t = useT();
@@ -68,7 +92,22 @@ export function Composer() {
   const t = useT();
   const draft = useApp((s) => s.draft), attached = useApp((s) => s.attached), generating = useApp((s) => s.generating), problem = useApp((s) => s.problem);
   const folder = useApp((s) => s.folder), mode = useApp((s) => s.mode), effort = useApp((s) => s.effort), web = useApp((s) => s.web) === "on", context = useApp((s) => s.context);
+  const prompts = useApp((s) => s.prompts);
   const fileInput = useRef(null);
+
+  useEffect(() => { refreshPrompts(); }, []);
+
+  const triggers = useMemo(() => [{
+    character: "/",
+    debounceMs: 0,
+    searchSource: createStaticSource(
+      prompts.map((p) => ({ id: p.name, label: `/${p.name}`, content: p.content }))
+    ),
+    onSelect: (item) => {
+      selectPlaceholder(item.content);
+      return item.content;
+    },
+  }], [prompts]);
 
   const MODES = [
     { value: "ask", label: t("key_043"), description: t("key_044") },
@@ -88,8 +127,8 @@ export function Composer() {
     else sendMessage(text);
   };
   return (
-    <ChatComposer value={draft} onChange={(value) => { set({ draft: value }); if (value) wakeEarly(); }} onSubmit={submit} onStop={stop} isStopShown={generating}
-      placeholder={folder ? t("key_069") : t("key_070")} input={<ChatComposerInput label={t("key_071")} onFiles={attach} maxRows={12} />}
+    <ChatComposer value={draft} onChange={(value) => { if (value.includes("/")) refreshPrompts(); set({ draft: value }); if (value) wakeEarly(); }} onSubmit={submit} onStop={stop} isStopShown={generating}
+      placeholder={folder ? t("key_069") : t("key_070")} input={<ChatComposerInput label={t("key_071")} onFiles={attach} maxRows={12} triggers={triggers} />}
       status={problem ? { type: "error", message: problem } : undefined}
       drawer={attached.length > 0 && (
         <ChatComposerDrawer count={attached.length} label={t("key_072")}>
@@ -100,7 +139,7 @@ export function Composer() {
         <>
           <input type="file" ref={fileInput} multiple hidden onChange={(e) => { attach([...e.target.files]); e.target.value = ""; }} />
           <IconButton label={t("key_074")} tooltip={t("key_075")} icon={<Icon icon={Plus} />} variant="ghost" onClick={() => fileInput.current.click()} />
-          <Button id="folderBtn" label={folder ? folder.split(/[\\/]/).filter(Boolean).pop() : t("key_076")} tooltip={folder || t("key_077")} icon={<Icon icon={Folder} />}
+          <Button id="folderBtn" label={folder ? folder.split(/[\/]/).filter(Boolean).pop() : t("key_076")} tooltip={folder || t("key_077")} icon={<Icon icon={Folder} />}
             variant={folder ? "secondary" : "ghost"} isDisabled={generating} onClick={pickFolder} />
           {folder && <IconButton label={t("key_078")} tooltip={t("key_078")} icon={<Icon icon={X} size="sm" />} variant="ghost" isDisabled={generating} onClick={() => useFolder("")} />}
           {folder && <Selector label={t("key_079")} isLabelHidden variant="ghost" options={MODES} value={mode} onChange={(v) => setting("mode", v)} />}

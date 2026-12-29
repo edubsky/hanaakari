@@ -64,6 +64,17 @@ fn serve(mut stream: TcpStream) -> std::io::Result<()> {
     stream.write_all(body)
 }
 
+/// User-facing folder (`~/Documents/Hanaakari`) for saved chats and reusable prompts.
+fn user_folder(root: &Path, testing: bool) -> PathBuf {
+    if testing {
+        return root.to_path_buf();
+    }
+    let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from);
+    let dir = home.map(|h| h.join("Documents").join("Hanaakari")).unwrap_or_else(|| root.to_path_buf());
+    let _ = fs::create_dir_all(dir.join("prompts"));
+    dir
+}
+
 /// Opens the window and stays there until it is closed. `test` is a script for the page that reports through `test_done`.
 pub fn run(root: PathBuf, test: Option<String>) -> ! {
     let state = root.join("studio");
@@ -82,7 +93,8 @@ pub fn run(root: PathBuf, test: Option<String>) -> ! {
         thread::spawn(|| serve(stream));
     });
 
-    let api = Arc::new(Api::new(root.clone(), model_port));
+    let user_dir = user_folder(&root, test.is_some());
+    let api = Arc::new(Api::new(root.clone(), user_dir, model_port));
     let _ = fs::remove_file(api.minimized());
     let _ = fs::remove_dir_all(api.notes());
     let event_loop = EventLoopBuilder::<Call>::with_user_event().build();
