@@ -107,16 +107,31 @@ impl Browser {
     }
 
     fn search(&self, query: &str) -> Result<String, String> {
-        let encoded: String = query.bytes().map(|b| if b.is_ascii_alphanumeric() { (b as char).to_string() } else { format!("%{b:02X}") }).collect();
         let format_results = |found: Value| -> Vec<String> {
             found.as_array().into_iter().flatten()
                 .map(|r| ["title", "url", "snippet"].map(|key| r[key].as_str().unwrap_or("")).join("\n")).collect()
         };
+        let encoded: String = query.bytes().map(|b| if b.is_ascii_alphanumeric() { (b as char).to_string() } else { format!("%{b:02X}") }).collect();
         let mut results = format_results(self.visit(&format!("{SEARCH_URL}{encoded}"), SEARCH_JS)?);
         if results.is_empty() {
-            results = format_results(self.visit(&format!("{DDG_SEARCH_URL}{encoded}"), DDG_SEARCH_JS)?);
+            results = format_results(self.visit_bing(query)?);
         }
         Ok(if results.is_empty() { "No results.".into() } else { results.join("\n\n") })
+    }
+
+    fn visit_bing(&self, query: &str) -> Result<Value, String> {
+        let mut talk = self.talk.lock().unwrap();
+        self.call(&mut talk, "browser_navigate", json!({"url": "https://bing.com"}))?;
+        thread::sleep(Duration::from_millis(1000));
+        let q = serde_json::to_string(query).unwrap();
+        let submit = format!("(() => {{ const i = document.querySelector('#sb_form_q, input[name=q]'); if (!i) return 'no-input:' + location.href; i.value = {q}; (i.form || document.querySelector('form')).submit(); return 'ok'; }})()");
+        let status = self.call(&mut talk, "browser_evaluate", json!({"expression": submit}))?;
+        if !status.contains("ok") {
+            return Err(format!("Bing search form not found ({status})"));
+        }
+        thread::sleep(Duration::from_millis(2000));
+        let found = self.call(&mut talk, "browser_evaluate", json!({"expression": DDG_SEARCH_JS}))?;
+        serde_json::from_str(&found).map_err(|_| "the page could not be read".into())
     }
 
 
@@ -143,6 +158,16 @@ impl Browser {
         let mut talk = self.talk.lock().unwrap();
         self.call(&mut talk, "browser_navigate", json!({"url": url}))?;
         thread::sleep(Duration::from_millis(1500));
+        let found = self.call(&mut talk, "browser_evaluate", json!({"expression": script}))?;
+        serde_json::from_str(&found).map_err(|_| "the page could not be read".into())
+    }
+
+    /// Navigates to the origin first, then sets location.href via JS so obscura cannot truncate query parameters.
+    fn visit_search(&self, origin: &str, search_url: &str, script: &str) -> Result<Value, String> {
+        let mut talk = self.talk.lock().unwrap();
+        self.call(&mut talk, "browser_navigate", json!({"url": origin}))?;
+        self.call(&mut talk, "browser_evaluate", json!({"expression": format!("location.href = {search_url:?}")}))?;
+        thread::sleep(Duration::from_millis(2000));
         let found = self.call(&mut talk, "browser_evaluate", json!({"expression": script}))?;
         serde_json::from_str(&found).map_err(|_| "the page could not be read".into())
     }
