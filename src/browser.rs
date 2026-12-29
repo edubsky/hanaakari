@@ -41,7 +41,6 @@ const SEARCH_JS: &str = r"JSON.stringify([...document.querySelectorAll('a[href^=
 }))";
 
 /// Yahoo Japan won't work if our IP address is overseas
-const DDG_SEARCH_URL: &str = "https://www.bing.com/search?q=";
 const DDG_SEARCH_JS: &str = r"JSON.stringify([...document.querySelectorAll('li.b_algo')].slice(0, 8).map(li => {
   const a = li.querySelector('h2 a');
   if (!a) return null;
@@ -158,16 +157,6 @@ impl Browser {
         let mut talk = self.talk.lock().unwrap();
         self.call(&mut talk, "browser_navigate", json!({"url": url}))?;
         thread::sleep(Duration::from_millis(1500));
-        let found = self.call(&mut talk, "browser_evaluate", json!({"expression": script}))?;
-        serde_json::from_str(&found).map_err(|_| "the page could not be read".into())
-    }
-
-    /// Navigates to the origin first, then sets location.href via JS so obscura cannot truncate query parameters.
-    fn visit_search(&self, origin: &str, search_url: &str, script: &str) -> Result<Value, String> {
-        let mut talk = self.talk.lock().unwrap();
-        self.call(&mut talk, "browser_navigate", json!({"url": origin}))?;
-        self.call(&mut talk, "browser_evaluate", json!({"expression": format!("location.href = {search_url:?}")}))?;
-        thread::sleep(Duration::from_millis(2000));
         let found = self.call(&mut talk, "browser_evaluate", json!({"expression": script}))?;
         serde_json::from_str(&found).map_err(|_| "the page could not be read".into())
     }
